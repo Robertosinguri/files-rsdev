@@ -31,13 +31,20 @@ cargo build --release
 
 ## Paquete Debian
 
-El paquete se genera con el flujo de empaquetado incluido en `debian/` y se instala sin reemplazar a `cosmic-files`:
+El artefacto `.deb` no se almacena en el repositorio Git; se genera localmente. En un entorno Debian/Ubuntu con Rust 1.95 y las dependencias de compilación de `debian/control`, ejecuta desde la raíz del proyecto:
 
 ```sh
-sudo apt install --reinstall ./files-rsdev_1.12.0_amd64.deb
+just vendor
+VENDOR=0 dpkg-buildpackage -b -us -uc -d
 ```
 
-El artefacto `.deb` no se almacena en el repositorio Git.
+El paquete se crea en el directorio superior y se instala sin reemplazar a `cosmic-files`:
+
+```sh
+sudo apt install ./files-rsdev_1.12.0_amd64.deb
+```
+
+Si ya tienes instalada la misma versión y quieres reinstalarla, añade `--reinstall` al comando anterior. La instalación requiere el archivo `.deb` ya generado o descargado desde una publicación del proyecto.
 
 ## Repositorio
 
