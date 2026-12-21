@@ -1,13 +1,17 @@
 # Files RSDev (`files-rsdev`)
 
-Gestor de archivos para el escritorio COSMIC, desarrollado como fork independiente de [COSMIC Files](https://github.com/pop-os/cosmic-files). No es un proyecto oficial de System76 ni del equipo de COSMIC.
+Files RSDev es un gestor de archivos para **Linux**, escrito en **Rust** con la biblioteca de interfaz **libcosmic/iced** y diseñado visualmente para el entorno de escritorio **COSMIC**. Es un fork independiente de [COSMIC Files](https://github.com/pop-os/cosmic-files) y no es un proyecto oficial de System76 ni del equipo de COSMIC.
 
 ## Base de partida
+
+COSMIC es un entorno de escritorio para Linux, no un sistema operativo: proporciona la interfaz gráfica, el panel, las ventanas y las aplicaciones sobre un sistema Linux. COSMIC Files es el administrador de archivos original de ese entorno, y Files RSDev parte de su código con las modificaciones descritas más abajo.
 
 - Repositorio upstream: [pop-os/cosmic-files](https://github.com/pop-os/cosmic-files)
 - Versión base: `1.12.0` (`master`, commit `6f249f9`)
 - Licencia: GPL-3.0-only
 - El código original y sus derechos de autor pertenecen a System76 y a los colaboradores de COSMIC Files.
+- El paquete `.deb` está pensado para distribuciones basadas en Debian/Ubuntu. En otras distribuciones Linux puede compilarse desde el código fuente con las dependencias del proyecto; no es una aplicación para Windows ni macOS.
+- Aunque la interfaz está diseñada para COSMIC, la aplicación es un programa Linux independiente y puede ejecutarse en otras sesiones gráficas (GNOME, KDE Plasma, Xfce, etc.) con X11 o Wayland; no depende exclusivamente de Wayland ni exige usar la sesión COSMIC.
 
 ## Funcionalidades incorporadas
 
