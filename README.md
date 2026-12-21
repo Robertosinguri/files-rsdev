@@ -41,8 +41,6 @@ E instálalo sin reemplazar a `cosmic-files`:
 sudo apt install ./files-rsdev_1.12.0_amd64.deb
 ```
 
-Si ya tienes instalada la misma versión y quieres reinstalarla, añade `--reinstall` al comando anterior.
-
 ### Compilar el paquete
 
 En un entorno Debian/Ubuntu con Rust 1.95 y las dependencias de compilación de `debian/control`, ejecuta desde la raíz del proyecto:
