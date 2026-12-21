@@ -10,7 +10,8 @@ COSMIC es un entorno de escritorio para Linux, no un sistema operativo: proporci
 - Versión base: `1.12.0` (`master`, commit `6f249f9`)
 - Licencia: GPL-3.0-only
 - El código original y sus derechos de autor pertenecen a System76 y a los colaboradores de COSMIC Files.
-- El paquete `.deb` está pensado para distribuciones basadas en Debian/Ubuntu. En otras distribuciones Linux puede compilarse desde el código fuente con las dependencias del proyecto; no es una aplicación para Windows ni macOS.
+- El paquete `.deb` incluido es para Linux x86-64 (`amd64`) y requiere glibc 2.35 o superior: corresponde a Debian 12 o posterior, Ubuntu 22.04 o posterior y derivadas compatibles. No es instalable en Debian 11, Ubuntu 20.04 ni en arquitecturas ARM. En otras distribuciones Linux puede compilarse desde el código fuente con las dependencias del proyecto; no es una aplicación para Windows ni macOS.
+- La aplicación necesita una sesión gráfica (X11 o Wayland) y, para la función de abrir como administrador, un agente de polkit disponible en el escritorio.
 - Aunque la interfaz está diseñada para COSMIC, la aplicación es un programa Linux independiente y puede ejecutarse en otras sesiones gráficas (GNOME, KDE Plasma, Xfce, etc.) con X11 o Wayland; no depende exclusivamente de Wayland ni exige usar la sesión COSMIC.
 
 ## Funcionalidades incorporadas
