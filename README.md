@@ -20,16 +20,7 @@ Gestor de archivos para el escritorio COSMIC, desarrollado como fork independien
 - Aplicación paralela `files-rsdev`, con App ID `com.rsdev.FilesRsdev`, icono, diálogo y binarios propios. No reemplaza ni modifica la instalación de `cosmic-files`.
 - Nuevas cadenas de interfaz localizadas en español e inglés.
 
-## Compilación
-
-```sh
-git clone git@github.com:Robertosinguri/files-rsdev.git
-cd files-rsdev
-cargo build --release
-./target/release/files-rsdev
-```
-
-## Paquete Debian
+## Instalación
 
 Descarga el paquete precompilado desde el repositorio:
 
@@ -40,17 +31,6 @@ E instálalo sin reemplazar a `cosmic-files`:
 ```sh
 sudo apt install ./files-rsdev_1.12.0_amd64.deb
 ```
-
-### Compilar el paquete
-
-En un entorno Debian/Ubuntu con Rust 1.95 y las dependencias de compilación de `debian/control`, ejecuta desde la raíz del proyecto:
-
-```sh
-just vendor
-VENDOR=0 dpkg-buildpackage -b -us -uc -d
-```
-
-El paquete generado queda en el directorio superior.
 
 ## Repositorio
 
