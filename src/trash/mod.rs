@@ -2,6 +2,7 @@ use cosmic::widget;
 use regex::Regex;
 use std::path::Path;
 
+use crate::central_icon;
 use crate::config::IconSizes;
 use crate::item::{Item, SearchItem};
 
@@ -45,13 +46,14 @@ pub trait TrashExt {
     fn scan_search<F: Fn(SearchItem) -> bool + Sync>(_callback: F, _regex: &Regex);
 
     fn icon(icon_size: u16) -> widget::icon::Handle {
-        widget::icon::from_name(if Self::is_empty() {
+        let name = if Self::is_empty() {
             "user-trash"
         } else {
             "user-trash-full"
+        };
+        central_icon::handle(name, icon_size).unwrap_or_else(|| {
+            widget::icon::from_name(name).size(icon_size).handle()
         })
-        .size(icon_size)
-        .handle()
     }
 
     fn icon_symbolic(icon_size: u16) -> widget::icon::Handle {

@@ -1,11 +1,12 @@
 /.cargo/
 /debian/*debhelper*
-/debian/cosmic-files.substvars
-/debian/cosmic-files/
+/debian/files-rsdev.substvars
+/debian/files-rsdev/
 /debian/files
 /flamegraph.svg
 /heaptrack.*
 /perf.*
+/*.deb
 /target/
 /test/
 /vendor.tar

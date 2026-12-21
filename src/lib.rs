@@ -15,11 +15,13 @@ use crate::location::Location;
 
 pub mod app;
 mod archive;
+mod central_icon;
 pub mod channel;
 pub mod clipboard;
 pub mod config;
 mod context_action;
 pub mod dialog;
+mod elevate;
 pub mod format_time;
 pub mod item;
 mod key_bind;

@@ -10,6 +10,7 @@ use std::fs::{self, Metadata};
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, RwLock};
 
+use crate::central_icon;
 use crate::config::IconSizes;
 use crate::format_time::{date_time_formatter, format_time, time_formatter};
 use crate::location::Location;
@@ -71,10 +72,12 @@ fn desktop_icon_handle(icon: &str, size: u16) -> widget::icon::Handle {
     if icon_path.is_absolute() && icon_path.exists() {
         widget::icon::from_path(icon_path.to_path_buf())
     } else {
-        widget::icon::from_name(icon)
-            .prefer_svg(true)
-            .size(size)
-            .handle()
+        central_icon::handle(icon, size).unwrap_or_else(|| {
+            widget::icon::from_name(icon)
+                .prefer_svg(true)
+                .size(size)
+                .handle()
+        })
     }
 }
 
@@ -107,10 +110,13 @@ pub fn display_name_for_file(
 }
 
 pub fn folder_icon(path: &PathBuf, icon_size: u16) -> widget::icon::Handle {
-    widget::icon::from_name(SPECIAL_DIRS.get(path).map_or("folder", |x| *x))
-        .prefer_svg(true)
-        .size(icon_size)
-        .handle()
+    let name = SPECIAL_DIRS.get(path).map_or("folder", |x| *x);
+    central_icon::handle(name, icon_size).unwrap_or_else(|| {
+        widget::icon::from_name(name)
+            .prefer_svg(true)
+            .size(icon_size)
+            .handle()
+    })
 }
 
 pub fn folder_icon_symbolic(path: &PathBuf, icon_size: u16) -> widget::icon::Handle {

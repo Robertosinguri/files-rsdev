@@ -1362,91 +1362,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "cosmic-files"
-version = "1.12.0"
-dependencies = [
- "anyhow",
- "atomic_float",
- "bstr",
- "bzip2",
- "compio",
- "cosmic-client-toolkit",
- "cosmic-mime-apps",
- "dirs 7.0.0",
- "fastrand",
- "filetime",
- "flate2",
- "fork",
- "gio",
- "glib",
- "glob",
- "i18n-embed",
- "i18n-embed-fl",
- "icu",
- "ignore",
- "image",
- "jiff 0.2.46",
- "jiff-icu",
- "jxl-image-rs-integration",
- "libc",
- "libcosmic",
- "log",
- "lzma-rust2",
- "md-5",
- "mime_guess",
- "notify-debouncer-full",
- "notify-rust",
- "num_cpus",
- "num_enum",
- "open",
- "ordermap",
- "paste",
- "png 0.18.1",
- "procfs",
- "recently-used-xbel",
- "regex",
- "rust-embed",
- "rustc-hash 2.1.3",
- "serde",
- "sha2",
- "shlex",
- "slotmap",
- "tar",
- "tempfile",
- "test-log",
- "thiserror 2.0.21",
- "tikv-jemallocator",
- "tokio",
- "tracing",
- "tracing-subscriber",
- "url",
- "uzers",
- "walkdir",
- "wayland-client",
- "xdg",
- "xdg-mime",
- "xdgen",
- "zip",
-]
-
-[[package]]
-name = "cosmic-files-applet"
-version = "1.12.0"
-dependencies = [
- "cosmic-files",
- "log",
- "zbus 6.5.0",
-]
-
-[[package]]
-name = "cosmic-files-thumbnailer"
-version = "1.12.0"
-dependencies = [
- "image",
- "pelite",
-]
-
-[[package]]
 name = "cosmic-freedesktop-icons"
 version = "0.4.0"
 source = "git+https://github.com/pop-os/freedesktop-icons#ab4c57b8e416c6af9297cb04d101889896fd9a92"
@@ -2180,6 +2095,91 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e1fc6a637b6dc58414714eddd9170ff187ecb0933d4c7024d1abbd23a3cc26e9"
 dependencies = [
  "windows-sys 0.60.2",
+]
+
+[[package]]
+name = "files-rsdev"
+version = "1.12.0"
+dependencies = [
+ "anyhow",
+ "atomic_float",
+ "bstr",
+ "bzip2",
+ "compio",
+ "cosmic-client-toolkit",
+ "cosmic-mime-apps",
+ "dirs 7.0.0",
+ "fastrand",
+ "filetime",
+ "flate2",
+ "fork",
+ "gio",
+ "glib",
+ "glob",
+ "i18n-embed",
+ "i18n-embed-fl",
+ "icu",
+ "ignore",
+ "image",
+ "jiff 0.2.46",
+ "jiff-icu",
+ "jxl-image-rs-integration",
+ "libc",
+ "libcosmic",
+ "log",
+ "lzma-rust2",
+ "md-5",
+ "mime_guess",
+ "notify-debouncer-full",
+ "notify-rust",
+ "num_cpus",
+ "num_enum",
+ "open",
+ "ordermap",
+ "paste",
+ "png 0.18.1",
+ "procfs",
+ "recently-used-xbel",
+ "regex",
+ "rust-embed",
+ "rustc-hash 2.1.3",
+ "serde",
+ "sha2",
+ "shlex",
+ "slotmap",
+ "tar",
+ "tempfile",
+ "test-log",
+ "thiserror 2.0.21",
+ "tikv-jemallocator",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+ "url",
+ "uzers",
+ "walkdir",
+ "wayland-client",
+ "xdg",
+ "xdg-mime",
+ "xdgen",
+ "zip",
+]
+
+[[package]]
+name = "files-rsdev-applet"
+version = "1.12.0"
+dependencies = [
+ "files-rsdev",
+ "log",
+ "zbus 6.5.0",
+]
+
+[[package]]
+name = "files-rsdev-thumbnailer"
+version = "1.12.0"
+dependencies = [
+ "image",
+ "pelite",
 ]
 
 [[package]]

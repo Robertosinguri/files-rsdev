@@ -56,7 +56,9 @@ use crate::large_image::{
     LargeImageManager, decode_large_image, should_use_dedicated_worker, should_use_tiling,
 };
 use crate::localize::LANGUAGE_SORTER;
-use crate::location::{EditLocation, Location, SearchLocation};
+use crate::location::{
+    AddressError, EditLocation, Location, SearchLocation, address_text, check_directory_access,
+};
 use crate::operation::{Controller, OperationError};
 use crate::scan::scan_search;
 use crate::trash::TrashItemSize;
@@ -376,8 +378,13 @@ pub enum Message {
     EditLocation(Option<EditLocation>),
     EditLocationComplete(usize),
     EditLocationEnable,
+    EditLocationInput(String),
     EditLocationSubmit,
     EditLocationTab,
+    ToggleBreadcrumbs,
+    AddressBarAppend(String),
+    DismissPermissionError,
+    OpenPermissionErrorAsAdmin,
     OpenInNewTab(PathBuf),
     ClearRecents,
     EmptyTrash,
@@ -527,6 +534,73 @@ impl fmt::Debug for SearchContextWrapper {
 
 // TODO when creating items, pass <Arc<SelectedItems>> to each item
 // as a drag data, so that when dnd is initiated, they are all included
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PermissionErrorKind {
+    NotFound,
+    PermissionDenied,
+    Other,
+}
+
+#[derive(Clone, Debug)]
+pub struct PermissionError {
+    pub path: Option<PathBuf>,
+    pub kind: PermissionErrorKind,
+    pub admin_failed: bool,
+}
+
+impl PermissionError {
+    fn from_address_error(err: &AddressError) -> Self {
+        match err {
+            AddressError::NotFound(path) => Self {
+                path: Some(path.clone()),
+                kind: PermissionErrorKind::NotFound,
+                admin_failed: false,
+            },
+            AddressError::PermissionDenied(path) => Self {
+                path: Some(path.clone()),
+                kind: PermissionErrorKind::PermissionDenied,
+                admin_failed: false,
+            },
+            AddressError::Invalid(detail) => {
+                log::warn!("failed to open address: {detail}");
+                Self {
+                    path: None,
+                    kind: PermissionErrorKind::Other,
+                    admin_failed: false,
+                }
+            }
+        }
+    }
+
+    pub fn message(&self) -> String {
+        match self.kind {
+            PermissionErrorKind::NotFound => fl!("address-bar-path-not-found"),
+            PermissionErrorKind::PermissionDenied if self.admin_failed => {
+                fl!("open-as-administrator-failed")
+            }
+            PermissionErrorKind::PermissionDenied => fl!("address-bar-permission-denied"),
+            PermissionErrorKind::Other => fl!("address-bar-open-failed"),
+        }
+    }
+
+    pub fn can_open_as_admin(&self) -> bool {
+        self.kind == PermissionErrorKind::PermissionDenied
+            && self.path.is_some()
+            && !crate::elevate::is_root()
+    }
+}
+
+fn should_check_directory_access(location: &Location) -> bool {
+    match location {
+        Location::Path(_)
+        | Location::Desktop(..)
+        | Location::Search(SearchLocation::Path(_), ..) => location
+            .path_opt()
+            .is_some_and(|path| !path.to_string_lossy().contains("/gvfs/")),
+        _ => false,
+    }
+}
+
 pub struct Tab {
     //TODO: make more items private
     pub location: Location,
@@ -542,6 +616,8 @@ pub struct Tab {
     pub item_view_size_opt: Cell<Option<Size>>,
     pub edit_location: Option<EditLocation>,
     pub edit_location_id: widget::Id,
+    pub show_breadcrumbs: bool,
+    pub permission_error: Option<PermissionError>,
     pub history_i: usize,
     pub history: Vec<Location>,
     pub config: TabConfig,
@@ -649,6 +725,8 @@ impl Tab {
             item_view_size_opt: Cell::new(None),
             edit_location: None,
             edit_location_id: widget::Id::unique(),
+            show_breadcrumbs: false,
+            permission_error: None,
             history_i: 0,
             history,
             config,
@@ -1185,6 +1263,7 @@ impl Tab {
         self.location_ancestors = self.location.ancestors();
         self.location_title = self.location.title();
         self.edit_location = None;
+        self.permission_error = None;
         self.items_opt = None;
         //TODO: remember scroll by location?
         self.scroll_opt = None;
@@ -1220,6 +1299,41 @@ impl Tab {
             self.history_i = self.history.len();
             self.history.push(location.clone());
         }
+    }
+
+    fn focus_address_bar(&self) -> Command {
+        Command::Iced(widget::text_input::focus(self.edit_location_id.clone()).into())
+    }
+
+    fn set_permission_error(&mut self, err: AddressError) {
+        log::warn!("failed to open address: {err:?}");
+        self.permission_error = Some(PermissionError::from_address_error(&err));
+    }
+
+    fn submit_address(&mut self) -> Result<Location, AddressError> {
+        let Some(edit_location) = self.edit_location.as_mut() else {
+            return Err(AddressError::Invalid(String::new()));
+        };
+
+        // Select the first completion when the typed path does not exist.
+        if edit_location.selected.is_none()
+            && edit_location
+                .completions
+                .as_ref()
+                .is_some_and(|completions| !completions.is_empty())
+            && edit_location
+                .candidate_path()
+                .is_some_and(|path| !path.exists())
+        {
+            edit_location.apply_completion(0);
+        }
+
+        let result = edit_location.resolve();
+        if result.is_ok() {
+            self.edit_location = None;
+            self.permission_error = None;
+        }
+        result
     }
 
     pub fn update(&mut self, message: Message, modifiers: Modifiers) -> Vec<Command> {
@@ -1532,72 +1646,114 @@ impl Tab {
             Message::EditLocation(edit_location) => {
                 self.edit_location = edit_location;
                 if self.edit_location.is_some() {
-                    commands.push(Command::Iced(
-                        widget::text_input::focus(self.edit_location_id.clone()).into(),
-                    ));
+                    self.show_breadcrumbs = false;
+                    commands.push(self.focus_address_bar());
+                }
+            }
+            Message::EditLocationInput(input) => {
+                if self.edit_location.is_none() {
+                    self.show_breadcrumbs = false;
+                    self.edit_location = Some(self.location.clone().into());
+                }
+                if let Some(edit_location) = &mut self.edit_location {
+                    let old_candidate = edit_location.candidate_path();
+                    edit_location.text = input;
+                    edit_location.selected = None;
+                    if old_candidate != edit_location.candidate_path() {
+                        edit_location.completions = None;
+                    }
                 }
             }
             Message::EditLocationComplete(selected) => {
-                if let Some(mut edit_location) = self.edit_location.take()
-                    && !matches!(edit_location.location, Location::Network(..))
-                {
-                    edit_location.selected = Some(selected);
-                    cd = edit_location.resolve();
+                if self.edit_location.is_some() {
+                    if let Some(edit_location) = &mut self.edit_location {
+                        edit_location.apply_completion(selected);
+                    }
+                    match self.submit_address() {
+                        Ok(location) => {
+                            cd = Some(location);
+                            commands.push(Command::Iced(
+                                widget::button::focus(widget::Id::unique()).into(),
+                            ));
+                        }
+                        Err(err) => {
+                            self.set_permission_error(err);
+                            commands.push(self.focus_address_bar());
+                        }
+                    }
                 }
             }
             Message::EditLocationEnable => {
-                commands.push(Command::Iced(
-                    widget::text_input::focus(self.edit_location_id.clone()).into(),
-                ));
+                self.show_breadcrumbs = false;
                 self.edit_location = Some(self.location.clone().into());
+                commands.push(self.focus_address_bar());
             }
             Message::EditLocationSubmit => {
-                if let Some(mut edit_location) = self.edit_location.take() {
-                    let typed_opt = match &edit_location.location {
-                        Location::Path(path) => path.to_str().map(str::to_string),
-                        Location::Network(uri, ..) => Some(uri.clone()),
-                        _ => None,
-                    };
-                    let mut typed_uri = false;
-                    if let Some(typed) = typed_opt {
-                        match typed.trim().parse::<url::Url>() {
-                            Ok(url) if url.scheme() != "file" && url.has_host() => {
-                                let uri = url.as_str().to_string();
-                                edit_location =
-                                    Location::Network(uri.clone(), uri, None).normalize().into();
-                                typed_uri = true;
-                            }
-                            Err(_) if matches!(edit_location.location, Location::Network(..)) => {
-                                edit_location =
-                                    Location::Path(PathBuf::from(typed)).normalize().into();
-                            }
-                            _ => {}
+                if self.edit_location.is_some() {
+                    match self.submit_address() {
+                        Ok(location) => {
+                            cd = Some(location);
+                            commands.push(Command::Iced(
+                                widget::button::focus(widget::Id::unique()).into(),
+                            ));
                         }
-                    }
-
-                    // Select first completion if current location does not exist
-                    if edit_location.selected.is_none()
-                        && edit_location
-                            .completions
-                            .as_ref()
-                            .is_some_and(|completions| !completions.is_empty())
-                        && edit_location
-                            .location
-                            .path_opt()
-                            .is_some_and(|path| !path.exists())
-                    {
-                        edit_location.selected = Some(0);
-                    }
-
-                    cd = edit_location.resolve();
-                    if cd.is_none() && typed_uri {
-                        cd = Some(edit_location.location);
+                        Err(err) => {
+                            self.set_permission_error(err);
+                            commands.push(self.focus_address_bar());
+                        }
                     }
                 }
             }
             Message::EditLocationTab => {
                 if let Some(edit_location) = &mut self.edit_location {
                     edit_location.select(!modifiers.contains(Modifiers::SHIFT));
+                }
+            }
+            Message::ToggleBreadcrumbs => {
+                if self.show_breadcrumbs {
+                    self.show_breadcrumbs = false;
+                    self.edit_location = Some(self.location.clone().into());
+                    commands.push(self.focus_address_bar());
+                } else {
+                    self.show_breadcrumbs = true;
+                    self.edit_location = None;
+                }
+            }
+            Message::AddressBarAppend(text) => {
+                self.show_breadcrumbs = false;
+                if self.edit_location.is_none() {
+                    self.edit_location = Some(self.location.clone().into());
+                }
+                if let Some(edit_location) = &mut self.edit_location {
+                    edit_location.text.push_str(&text);
+                    edit_location.selected = None;
+                    edit_location.completions = None;
+                }
+                commands.push(self.focus_address_bar());
+            }
+            Message::DismissPermissionError => {
+                self.permission_error = None;
+            }
+            Message::OpenPermissionErrorAsAdmin => {
+                if let Some(path) = self
+                    .permission_error
+                    .as_ref()
+                    .and_then(|permission_error| permission_error.path.clone())
+                {
+                    match crate::elevate::open_as_admin(&path) {
+                        Ok(()) => {
+                            self.permission_error = None;
+                        }
+                        Err(err) => {
+                            log::warn!(
+                                "failed to open {} as administrator: {err}",
+                                path.display()
+                            );
+                            if let Some(permission_error) = &mut self.permission_error {
+                                permission_error.admin_failed = true;
+                            }
+                        }
+                    }
                 }
             }
             Message::OpenInNewTab(path) => {
@@ -2369,7 +2525,7 @@ impl Tab {
             }
             Message::TabComplete(path, completions) => {
                 if let Some(edit_location) = &mut self.edit_location
-                    && edit_location.location.path_opt() == Some(&path)
+                    && edit_location.candidate_path().as_deref() == Some(path.as_path())
                 {
                     edit_location.completions = Some(completions);
                     commands.push(Command::Iced(
@@ -2624,6 +2780,14 @@ impl Tab {
                     location = location.with_path(parent.to_path_buf());
                 }
                 if location != self.location || selected_paths.is_some() {
+                    if should_check_directory_access(&location)
+                        && let Some(path) = location.path_opt()
+                        && path.is_dir()
+                        && let Err(err) = check_directory_access(path)
+                    {
+                        self.set_permission_error(err);
+                        return commands;
+                    }
                     if location.path_opt().is_none_or(|path| path.is_dir()) {
                         if selected_paths.is_none() {
                             selected_paths =
@@ -2980,6 +3144,10 @@ impl Tab {
             .into()
     }
 
+    fn can_go_up(&self) -> bool {
+        matches!(&self.location, Location::Path(path) if path.parent().is_some())
+    }
+
     pub fn location_view(&self) -> Element<'_, Message> {
         //TODO: responsiveness is done in a hacky way, potentially move this to a custom widget?
         fn text_width<'a>(
@@ -3024,7 +3192,8 @@ impl Tab {
 
         let mut row = widget::row::with_capacity(5)
             .align_y(Alignment::Center)
-            .padding([space_xxxs, 0]);
+            .padding([space_xxxs, 0])
+            .width(Length::Fill);
         let mut w = 0.0;
 
         let mut prev_button =
@@ -3045,6 +3214,20 @@ impl Tab {
             next_button = next_button.on_press(Message::GoNext);
         }
         row = row.push(next_button);
+        w += f32::from(space_xxs).mul_add(2.0, 16.0);
+
+        let mut up_button =
+            widget::button::custom(widget::icon::from_name("go-up-symbolic").size(16))
+                .padding(space_xxs)
+                .class(theme::Button::Icon);
+        if self.can_go_up() {
+            up_button = up_button.on_press(Message::LocationUp);
+        }
+        row = row.push(widget::tooltip(
+            up_button,
+            widget::text::body(fl!("go-up")),
+            widget::tooltip::Position::Bottom,
+        ));
         w += f32::from(space_xxs).mul_add(2.0, 16.0);
 
         row = row.push(widget::space::horizontal().width(Length::Fixed(space_s.into())));
@@ -3109,100 +3292,84 @@ impl Tab {
         let heading_rule = widget::container(rule::horizontal(1))
             .padding([0, theme::active().cosmic().corner_radii.radius_xs[0] as u16]);
 
-        if let Some(edit_location) = &self.edit_location {
-            let mut text_input = None;
+        let mut children: Vec<Element<_>> = Vec::new();
 
-            //TODO: allow editing other locations
-            if let Location::Network(ref uri, ..) = edit_location.location {
-                let location = edit_location.location.clone();
-                text_input = Some(
-                    widget::text_input("", uri.clone())
-                        .id(self.edit_location_id.clone())
-                        .on_input(move |input| {
-                            Message::EditLocation(Some(location.with_uri(input).into()))
-                        })
-                        .on_submit(|_| Message::EditLocationSubmit)
-                        .line_height(1.0),
-                );
-            } else if let Some(resolved_location) = edit_location.resolve()
-                && let Some(path) = resolved_location.path_opt().cloned()
-            {
-                text_input = Some(
-                    widget::text_input("", path.to_string_lossy().into_owned())
-                        .id(self.edit_location_id.clone())
-                        .on_input(move |input| {
-                            Message::EditLocation(Some(
-                                resolved_location.with_path(PathBuf::from(input)).into(),
-                            ))
-                        })
-                        .on_submit(|_| Message::EditLocationSubmit)
-                        .on_tab(Message::EditLocationTab)
-                        .on_unfocus(Message::EditLocation(None))
-                        .line_height(1.0),
-                );
-            }
-            if let Some(text_input) = text_input {
-                row = row.push(
-                    widget::button::custom(
-                        widget::icon::from_name("window-close-symbolic").size(16),
-                    )
-                    .on_press(Message::EditLocation(None))
+        if !self.show_breadcrumbs {
+            let breadcrumbs_button =
+                widget::button::custom(widget::icon::from_name("view-list-symbolic").size(16))
                     .padding(space_xxs)
-                    .class(theme::Button::Icon),
-                );
-                let mut popover =
-                    widget::popover(text_input).position(widget::popover::Position::Bottom);
-                if let Some(completions) = &edit_location.completions
-                    && !completions.is_empty()
-                {
-                    let mut column =
-                        widget::column::with_capacity(completions.len()).padding(space_xxs);
-                    for (i, (name, _path)) in completions.iter().enumerate() {
-                        let selected = edit_location.selected == Some(i);
-                        column = column.push(
-                            widget::button::custom(widget::text::body(name))
-                                //TODO: match to design
-                                .class(if selected {
-                                    theme::Button::Standard
-                                } else {
-                                    theme::Button::HeaderBar
-                                })
-                                .on_press(Message::EditLocationComplete(i))
-                                .padding(space_xxs)
-                                .width(Length::Fill),
-                        );
-                    }
-                    popover = popover.popup(
-                        widget::container(column)
-                            .class(theme::Container::Dropdown)
-                            //TODO: This is a hack to get the popover to be the right width
-                            .max_width(size.width - 140.0),
+                    .class(theme::Button::Icon)
+                    .on_press(Message::ToggleBreadcrumbs);
+            row = row.push(widget::tooltip(
+                breadcrumbs_button,
+                widget::text::body(fl!("show-breadcrumbs")),
+                widget::tooltip::Position::Bottom,
+            ));
+            w += f32::from(space_xxs).mul_add(2.0, 16.0);
+
+            let (value, placeholder) = if let Some(edit_location) = &self.edit_location {
+                (edit_location.text.clone(), String::new())
+            } else {
+                (
+                    address_text(&self.location),
+                    self.location.title(),
+                )
+            };
+            let text_input = widget::text_input(placeholder, value)
+                .id(self.edit_location_id.clone())
+                .on_input(Message::EditLocationInput)
+                .on_submit(|_| Message::EditLocationSubmit)
+                .on_tab(Message::EditLocationTab)
+                .on_unfocus(Message::EditLocation(None))
+                .line_height(1.0)
+                .width(Length::Fill);
+
+            let mut popover =
+                widget::popover(text_input).position(widget::popover::Position::Bottom);
+            if let Some(edit_location) = &self.edit_location
+                && let Some(completions) = &edit_location.completions
+                && !completions.is_empty()
+            {
+                let mut column =
+                    widget::column::with_capacity(completions.len()).padding(space_xxs);
+                for (i, (name, _path)) in completions.iter().enumerate() {
+                    let selected = edit_location.selected == Some(i);
+                    column = column.push(
+                        widget::button::custom(widget::text::body(name))
+                            //TODO: match to design
+                            .class(if selected {
+                                theme::Button::Standard
+                            } else {
+                                theme::Button::HeaderBar
+                            })
+                            .on_press(Message::EditLocationComplete(i))
+                            .padding(space_xxs)
+                            .width(Length::Fill),
                     );
                 }
-                row = row.push(popover);
-                let mut column = widget::column::with_capacity(4).padding([0, space_s]);
-                column = column.push(row);
-                column = column.push(accent_rule);
-                if self.config.view == View::List && !condensed {
-                    column = column.push(heading_row);
-                    column = column.push(heading_rule);
-                }
-                return column.into();
+                popover = popover.popup(
+                    widget::container(column)
+                        .class(theme::Container::Dropdown)
+                        //TODO: This is a hack to get the popover to be the right width
+                        .max_width((size.width - 140.0).max(200.0)),
+                );
             }
-        } else if let Some(path) = self.location.path_opt() {
-            row = row.push(
-                crate::mouse_area::MouseArea::new(
-                    widget::button::custom(widget::icon::from_name("edit-symbolic").size(16))
-                        .padding(space_xxs)
-                        .class(theme::Button::Icon)
-                        .on_press(Message::EditLocation(Some(self.location.clone().into()))),
-                )
-                .on_middle_press(move |_| Message::OpenInNewTab(path.clone())),
-            );
+            row = row.push(widget::container(popover).width(Length::Fill));
+        } else {
+            let address_button =
+                widget::button::custom(widget::icon::from_name("edit-symbolic").size(16))
+                    .padding(space_xxs)
+                    .class(theme::Button::Icon)
+                    .on_press(Message::EditLocationEnable);
+            row = row.push(widget::tooltip(
+                address_button,
+                widget::text::body(fl!("show-address-bar")),
+                widget::tooltip::Position::Bottom,
+            ));
             w += f32::from(space_xxs).mul_add(2.0, 16.0);
         }
 
-        let mut children: Vec<Element<_>> = Vec::new();
+        if self.show_breadcrumbs {
         match &self.location {
             Location::Desktop(path, ..)
             | Location::Path(path)
@@ -3325,9 +3492,36 @@ impl Tab {
         }
 
         row = row.extend(children);
-        let mut column = widget::column::with_capacity(4).padding([0, space_s]);
+        }
+        let mut column = widget::column::with_capacity(5).padding([0, space_s]);
         column = column.push(row);
         column = column.push(accent_rule);
+
+        if let Some(permission_error) = &self.permission_error {
+            let mut error_row = widget::row::with_capacity(4)
+                .align_y(Alignment::Center)
+                .spacing(space_xxs);
+            error_row = error_row.push(widget::icon::from_name("dialog-warning-symbolic").size(16));
+            error_row = error_row.push(
+                widget::container(widget::text::body(permission_error.message()))
+                    .width(Length::Fill),
+            );
+            if permission_error.can_open_as_admin() {
+                error_row = error_row.push(
+                    widget::button::standard(fl!("open-as-administrator"))
+                        .on_press(Message::OpenPermissionErrorAsAdmin),
+                );
+            }
+            error_row = error_row.push(
+                widget::button::custom(
+                    widget::icon::from_name("window-close-symbolic").size(16),
+                )
+                .padding(space_xxs)
+                .class(theme::Button::Icon)
+                .on_press(Message::DismissPermissionError),
+            );
+            column = column.push(widget::container(error_row).padding([space_xxs, space_s]));
+        }
 
         if self.config.view == View::List && !condensed {
             column = column.push(heading_row);
@@ -5040,8 +5234,7 @@ impl Tab {
         if let Some(path) = self
             .edit_location
             .as_ref()
-            .and_then(|x| x.location.path_opt())
-            .cloned()
+            .and_then(|edit_location| edit_location.candidate_path())
         {
             subscriptions.push(Subscription::run_with(
                 ("tab_complete", path.clone()),
@@ -5295,7 +5488,7 @@ mod tests {
         let fs = simple_fs(NUM_FILES, NUM_HIDDEN, NUM_DIRS, NUM_NESTED, NAME_LEN)?;
         let path = fs.path();
 
-        // Read directory entries and sort as cosmic-files does
+        // Read directory entries and sort as files-rsdev does
         let entries = read_dir_sorted(path)?;
 
         debug!("Calling scan_path(\"{}\")", path.display());
@@ -5543,6 +5736,23 @@ mod tests {
         }
 
         Ok(())
+    }
+
+    #[test]
+    fn tab_locationup_at_root_does_nothing() {
+        let root = PathBuf::from("/");
+        let mut tab = Tab::new(
+            Location::Path(root.clone()),
+            TabConfig::default(),
+            ThumbCfg::default(),
+            None,
+            widget::Id::unique(),
+            None,
+        );
+
+        assert!(!tab.can_go_up());
+        tab.update(Message::LocationUp, Modifiers::empty());
+        assert_eq_tab_path(&tab, &root);
     }
 
     #[test]

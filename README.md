@@ -1,26 +1,48 @@
-# cosmic-files
-File manager for the COSMIC desktop environment
+# Files RSDev (`files-rsdev`)
 
-## Build the project from source
+Gestor de archivos para el escritorio COSMIC, desarrollado como fork independiente de [COSMIC Files](https://github.com/pop-os/cosmic-files). No es un proyecto oficial de System76 ni del equipo de COSMIC.
+
+## Base de partida
+
+- Repositorio upstream: [pop-os/cosmic-files](https://github.com/pop-os/cosmic-files)
+- Versión base: `1.12.0` (`master`, commit `6f249f9`)
+- Licencia: GPL-3.0-only
+- El código original y sus derechos de autor pertenecen a System76 y a los colaboradores de COSMIC Files.
+
+## Funcionalidades incorporadas
+
+- Abrir una carpeta como administrador mediante polkit.
+- Barra de direcciones editable, con validación de rutas y permisos.
+- Botón para subir un nivel en la barra de navegación y atajo `Alt+Arriba`.
+- Entrada fija «Sistema de archivos» (`/`) en el panel lateral, siempre disponible y sin posibilidad de eliminarla por accidente.
+- Iconos Eleven integrados en el panel central sin sustituir los iconos del sistema.
+- Selector de tema claro/oscuro persistente entre sesiones.
+- Aplicación paralela `files-rsdev`, con App ID `com.rsdev.FilesRsdev`, icono, diálogo y binarios propios. No reemplaza ni modifica la instalación de `cosmic-files`.
+- Nuevas cadenas de interfaz localizadas en español e inglés.
+
+## Compilación
 
 ```sh
-# Clone the project using `git`
-git clone https://github.com/pop-os/cosmic-files
-# Change to the directory that was created by `git`
-cd cosmic-files
-# Build an optimized version using `cargo`, this may take a while
+git clone git@github.com:Robertosinguri/files-rsdev.git
+cd files-rsdev
 cargo build --release
-# Run the optimized version using `cargo`
-cargo run --release
+./target/release/files-rsdev
 ```
 
-## Community and Contributing
+## Paquete Debian
 
-The COSMIC desktop environment is maintained by System76 for use in Pop!_OS. A list of all COSMIC projects can be found in the
-[cosmic-epoch](https://github.com/pop-os/cosmic-epoch) project's README. If you would like to discuss COSMIC and Pop!_OS, please
-consider joining the [Pop!_OS Chat](https://chat.pop-os.org/). More information and links can be found on the
-[Pop!_OS Website](https://pop.system76.com).
+El paquete se genera con el flujo de empaquetado incluido en `debian/` y se instala sin reemplazar a `cosmic-files`:
 
-## License
+```sh
+sudo apt install --reinstall ./files-rsdev_1.12.0_amd64.deb
+```
 
-This project is licensed under [GPLv3](LICENSE)
+El artefacto `.deb` no se almacena en el repositorio Git.
+
+## Repositorio
+
+[https://github.com/Robertosinguri/files-rsdev](https://github.com/Robertosinguri/files-rsdev)
+
+## Licencia
+
+Este proyecto se distribuye bajo [GPLv3](LICENSE), manteniendo la licencia y la atribución del proyecto original COSMIC Files.

@@ -1,4 +1,5 @@
-use std::path::{self, PathBuf};
+use std::io::ErrorKind;
+use std::path::{self, Path, PathBuf};
 use std::time::Instant;
 use std::{fmt, fs};
 
@@ -9,65 +10,180 @@ use crate::mounter::MOUNTERS;
 use crate::scan::{scan_desktop, scan_network, scan_path, scan_recents};
 use crate::trash::{Trash, TrashExt};
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AddressError {
+    NotFound(PathBuf),
+    PermissionDenied(PathBuf),
+    Invalid(String),
+}
+
+impl AddressError {
+    pub fn path(&self) -> Option<&PathBuf> {
+        match self {
+            Self::NotFound(path) | Self::PermissionDenied(path) => Some(path),
+            Self::Invalid(_) => None,
+        }
+    }
+}
+
+fn address_error_for_path(path: PathBuf, err: std::io::Error) -> AddressError {
+    match err.kind() {
+        ErrorKind::NotFound => AddressError::NotFound(path),
+        ErrorKind::PermissionDenied => AddressError::PermissionDenied(path),
+        _ => AddressError::Invalid(err.to_string()),
+    }
+}
+
+/// Checks that a local directory can be opened, so navigation failures can be
+/// reported before leaving the current location.
+pub fn check_directory_access(path: &Path) -> Result<(), AddressError> {
+    fs::read_dir(path)
+        .map(|_| ())
+        .map_err(|err| address_error_for_path(path.to_path_buf(), err))
+}
+
+fn resolve_local_path(path: PathBuf) -> Result<Location, AddressError> {
+    match fs::metadata(&path) {
+        Ok(metadata) => {
+            if metadata.is_dir() {
+                check_directory_access(&path)?;
+            }
+            Ok(Location::Path(path).normalize())
+        }
+        Err(err) => Err(address_error_for_path(path, err)),
+    }
+}
+
+/// Text shown in the address bar for a location.
+pub fn address_text(location: &Location) -> String {
+    match location {
+        Location::Desktop(path, ..)
+        | Location::Path(path)
+        | Location::Search(SearchLocation::Path(path), ..) => {
+            path.to_string_lossy().into_owned()
+        }
+        Location::Network(uri, ..) => uri.clone(),
+        Location::Recents
+        | Location::Search(SearchLocation::Recents, ..)
+        | Location::Trash
+        | Location::Search(SearchLocation::Trash, ..) => String::new(),
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct EditLocation {
-    pub location: Location,
+    pub base: Location,
+    pub text: String,
     pub completions: Option<Vec<(String, PathBuf)>>,
     pub selected: Option<usize>,
 }
 
 impl EditLocation {
-    pub fn resolve(&self) -> Option<Location> {
-        if let Location::Network(uri, ..) = &self.location {
-            MOUNTERS
-                .values()
-                .find_map(|mounter| mounter.dir_info(uri))
-                .map(|(uri, display_name, path_opt)| Location::Network(uri, display_name, path_opt))
+    /// Absolute local path represented by the current input, without checking
+    /// whether it exists. Used for completion and to keep the text stable while
+    /// the user types relative or `~` paths.
+    pub fn candidate_path(&self) -> Option<PathBuf> {
+        let input = self.text.trim();
+        if input.is_empty() {
+            return None;
+        }
+        if let Ok(url) = url::Url::parse(input) {
+            if url.scheme() == "file" {
+                return url.to_file_path().ok();
+            }
+            return None;
+        }
+        let path = Location::expand_tilde(PathBuf::from(input));
+        if path.is_absolute() {
+            Some(path)
         } else {
-            let Some(selected) = self.selected else {
-                return Some(self.location.clone());
-            };
-            let completions = self.completions.as_ref()?;
-            let completion = completions.get(selected)?;
-            Some(self.location.with_path(completion.1.clone()).normalize())
+            let base = self
+                .base
+                .path_opt()
+                .cloned()
+                .or_else(dirs::home_dir)
+                .unwrap_or_default();
+            Some(base.join(path))
+        }
+    }
+
+    pub fn resolve(&self) -> Result<Location, AddressError> {
+        let input = self.text.trim();
+        if input.is_empty() {
+            return Err(AddressError::Invalid(String::new()));
+        }
+
+        if let Ok(url) = url::Url::parse(input) {
+            if url.scheme() == "file" {
+                let path = url.to_file_path().map_err(|_| AddressError::Invalid(input.to_string()))?;
+                return resolve_local_path(path);
+            }
+            if url.has_host() {
+                let uri = input.to_string();
+                if let Some((uri, display_name, path_opt)) = MOUNTERS
+                    .values()
+                    .find_map(|mounter| mounter.dir_info(&uri))
+                {
+                    return Ok(Location::Network(uri, display_name, path_opt).normalize());
+                }
+                return Ok(Location::Network(uri.clone(), uri, None).normalize());
+            }
+            return Err(AddressError::Invalid(input.to_string()));
+        }
+
+        let path = Location::expand_tilde(PathBuf::from(input));
+        let path = if path.is_absolute() {
+            path
+        } else {
+            let base = self
+                .base
+                .path_opt()
+                .cloned()
+                .or_else(dirs::home_dir)
+                .unwrap_or_default();
+            base.join(path)
+        };
+        resolve_local_path(path)
+    }
+
+    pub fn apply_completion(&mut self, index: usize) {
+        if let Some((_, path)) = self.completions.as_ref().and_then(|c| c.get(index)) {
+            self.text = path.to_string_lossy().into_owned();
+            self.selected = Some(index);
         }
     }
 
     pub fn select(&mut self, forwards: bool) {
-        if let Some(completions) = &self.completions {
-            if completions.is_empty() {
-                self.selected = None;
-            } else {
-                let mut selected = if forwards {
-                    self.selected.and_then(|x| x.checked_add(1)).unwrap_or(0)
-                } else {
-                    self.selected
-                        .and_then(|x| x.checked_sub(1))
-                        .unwrap_or(completions.len() - 1)
-                };
-                if selected >= completions.len() {
-                    selected = 0;
-                }
-                self.selected = Some(selected);
-
-                // Automatically resolve if there is only one completion
-                if completions.len() == 1
-                    && let Some(resolved) = self.resolve()
-                {
-                    self.location = resolved;
-                    self.selected = None;
-                }
-            }
-        } else {
+        let Some(completions) = &self.completions else {
             self.selected = None;
+            return;
+        };
+        if completions.is_empty() {
+            self.selected = None;
+            return;
         }
+        let mut selected = if forwards {
+            self.selected.and_then(|x| x.checked_add(1)).unwrap_or(0)
+        } else {
+            self.selected
+                .and_then(|x| x.checked_sub(1))
+                .unwrap_or(completions.len() - 1)
+        };
+        if selected >= completions.len() {
+            selected = 0;
+        }
+        let only = completions.len() == 1;
+        let path = completions[selected].1.clone();
+        self.selected = (!only).then_some(selected);
+        self.text = path.to_string_lossy().into_owned();
     }
 }
 
 impl From<Location> for EditLocation {
     fn from(location: Location) -> Self {
         Self {
-            location,
+            text: address_text(&location),
+            base: location,
             completions: None,
             selected: None,
         }
@@ -301,5 +417,106 @@ impl std::fmt::Display for SearchLocation {
             Self::Recents => write!(f, "recents"),
             Self::Trash => write!(f, "trash"),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn edit(base: &Location, text: &str) -> EditLocation {
+        EditLocation {
+            base: base.clone(),
+            text: text.to_string(),
+            completions: None,
+            selected: None,
+        }
+    }
+
+    fn temp_dir() -> std::io::Result<tempfile::TempDir> {
+        tempfile::tempdir()
+    }
+
+    #[test]
+    fn resolves_absolute_and_relative_paths() -> std::io::Result<()> {
+        let temp = temp_dir()?;
+        let child = temp.path().join("child");
+        fs::create_dir(&child)?;
+        let base = Location::Path(temp.path().to_path_buf());
+
+        let expected = fs::canonicalize(&child)?;
+        let absolute = edit(&base, child.to_str().unwrap()).resolve().unwrap();
+        let relative = edit(&base, "child").resolve().unwrap();
+        assert_eq!(
+            absolute.path_opt().and_then(|path| fs::canonicalize(path).ok()),
+            Some(expected.clone())
+        );
+        assert_eq!(
+            relative.path_opt().and_then(|path| fs::canonicalize(path).ok()),
+            Some(expected)
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn resolves_tilde_against_home() -> std::io::Result<()> {
+        let temp = temp_dir()?;
+        let base = Location::Path(temp.path().to_path_buf());
+        if let Some(home) = dirs::home_dir() {
+            let resolved = edit(&base, "~").resolve().unwrap();
+            let expected = Location::Path(home).normalize();
+            assert_eq!(
+                resolved.path_opt().map(PathBuf::as_path),
+                expected.path_opt().map(PathBuf::as_path)
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn resolves_file_url_with_encoded_space() -> std::io::Result<()> {
+        let temp = temp_dir()?;
+        let folder = temp.path().join("with space");
+        fs::create_dir(&folder)?;
+        let url = url::Url::from_file_path(&folder).unwrap();
+        let base = Location::Path(temp.path().to_path_buf());
+        let resolved = edit(&base, url.as_str()).resolve().unwrap();
+        assert_eq!(
+            resolved
+                .path_opt()
+                .and_then(|path| fs::canonicalize(path).ok()),
+            Some(fs::canonicalize(&folder)?)
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn reports_missing_path() -> std::io::Result<()> {
+        let temp = temp_dir()?;
+        let missing = temp.path().join("missing");
+        let base = Location::Path(temp.path().to_path_buf());
+        let err = edit(&base, missing.to_str().unwrap()).resolve().unwrap_err();
+        assert!(matches!(err, AddressError::NotFound(_)));
+        Ok(())
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn reports_permission_denied_for_locked_directory() -> std::io::Result<()> {
+        use std::os::unix::fs::PermissionsExt;
+
+        if crate::elevate::is_root() {
+            return Ok(());
+        }
+
+        let temp = temp_dir()?;
+        let locked = temp.path().join("locked");
+        fs::create_dir(&locked)?;
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o000))?;
+        let base = Location::Path(temp.path().to_path_buf());
+        let result = edit(&base, locked.to_str().unwrap()).resolve();
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o755))?;
+        assert!(matches!(result, Err(AddressError::PermissionDenied(_))));
+        Ok(())
     }
 }

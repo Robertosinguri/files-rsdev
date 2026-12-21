@@ -995,7 +995,7 @@ impl Application for App {
     type Message = Message;
 
     /// The unique application ID to supply to the window manager.
-    const APP_ID: &'static str = "com.system76.CosmicFilesDialog";
+    const APP_ID: &'static str = "com.rsdev.FilesRsdevDialog";
 
     fn core(&self) -> &Core {
         &self.core
@@ -1450,16 +1450,9 @@ impl Application for App {
                             return self.search_set(Some(term));
                         }
                         TypeToSearch::EnterPath => {
-                            let location = (self.tab.edit_location)
-                                .as_ref()
-                                .map_or_else(|| &self.tab.location, |x| &x.location);
-                            // Try to add text to end of location
-                            if let Some(path) = location.path_opt() {
-                                let mut path_string = path.to_string_lossy().to_string();
-                                path_string.push_str(&text);
-                                self.tab.edit_location =
-                                    Some(location.with_path(PathBuf::from(path_string)).into());
-                            }
+                            return self.update(Message::TabMessage(
+                                tab::Message::AddressBarAppend(text.to_string()),
+                            ));
                         }
                         TypeToSearch::SelectByPrefix => {
                             // Reset buffer if timeout elapsed
@@ -1625,7 +1618,7 @@ impl Application for App {
                                 let _ = update_recently_used(
                                     path,
                                     Self::APP_ID.to_string(),
-                                    "cosmic-files".to_string(),
+                                    "files-rsdev".to_string(),
                                     None,
                                 );
                             }

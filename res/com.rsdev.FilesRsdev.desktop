@@ -1,0 +1,11 @@
+[Desktop Entry]
+Name=Files RSDev
+Comment=A file manager based on COSMIC Files
+Exec=files-rsdev %U
+Terminal=false
+Type=Application
+StartupNotify=true
+Icon=com.rsdev.FilesRsdev
+Categories=Utility;FileManager;
+Keywords=Folder;Manager;
+MimeType=inode/directory;

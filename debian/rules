@@ -1,6 +1,6 @@
 #!/usr/bin/make -f
 
-export DESTDIR = debian/cosmic-files
+export DESTDIR = debian/files-rsdev
 export VENDOR ?= 1
 
 %:

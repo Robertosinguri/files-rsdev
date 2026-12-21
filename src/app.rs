@@ -166,6 +166,7 @@ pub enum Action {
     OpenInNewTab,
     OpenInNewWindow,
     OpenItemLocation,
+    OpenAsAdmin,
     OpenTerminal,
     OpenWith,
     RunContextAction(usize),
@@ -241,6 +242,7 @@ impl Action {
             Self::OpenInNewTab => Message::OpenInNewTab(entity_opt),
             Self::OpenInNewWindow => Message::OpenInNewWindow(entity_opt),
             Self::OpenItemLocation => Message::OpenItemLocation(entity_opt),
+            Self::OpenAsAdmin => Message::OpenAsAdmin(entity_opt),
             Self::OpenTerminal => Message::OpenTerminal(entity_opt),
             Self::OpenWith => Message::OpenWithDialog(entity_opt),
             Self::RunContextAction(action) => {
@@ -388,6 +390,7 @@ pub enum Message {
     NotifyEvents(Vec<DebouncedEvent>),
     NotifyWatcher(WatcherWrapper),
     OpenTerminal(Option<Entity>),
+    OpenAsAdmin(Option<Entity>),
     OpenInNewTab(Option<Entity>),
     OpenInNewWindow(Option<Entity>),
     OpenItemLocation(Option<Entity>),
@@ -870,7 +873,7 @@ impl App {
                             let _ = recently_used_xbel::update_recently_used(
                                 &path,
                                 Self::APP_ID.to_string(),
-                                "cosmic-files".to_string(),
+                                "files-rsdev".to_string(),
                                 None,
                             );
                         }
@@ -953,7 +956,7 @@ impl App {
                                 let _ = recently_used_xbel::update_recently_used(
                                     &path.into(),
                                     Self::APP_ID.to_string(),
-                                    "cosmic-files".to_string(),
+                                    "files-rsdev".to_string(),
                                     None,
                                 );
                             }
@@ -1731,6 +1734,9 @@ impl App {
 
         for (favorite_i, favorite) in self.config.favorites.iter().enumerate() {
             if let Some(path) = favorite.path_opt() {
+                if path == Path::new("/") {
+                    continue;
+                }
                 let name = favorite.display_name().unwrap_or_else(|| fl!("filesystem"));
                 nav_model = nav_model.insert(move |b| {
                     b.text(name.clone())
@@ -1754,10 +1760,20 @@ impl App {
         }
 
         nav_model = nav_model.insert(|b| {
+            b.text(fl!("filesystem"))
+                .icon(icon::icon(
+                    icon::from_name("drive-harddisk-symbolic")
+                        .size(16)
+                        .handle(),
+                ))
+                .data(Location::Path(PathBuf::from("/")))
+                .divider_above()
+        });
+
+        nav_model = nav_model.insert(|b| {
             b.text(fl!("trash"))
                 .icon(icon::icon(Trash::icon_symbolic(16)))
                 .data(Location::Trash)
-                .divider_above()
         });
 
         if !MOUNTERS.is_empty() {
@@ -1843,8 +1859,8 @@ impl App {
 
     fn update_title(&mut self) -> Task<Message> {
         let window_title = match self.tab_model.text(self.tab_model.active()) {
-            Some(tab_title) => format!("{tab_title} — {}", fl!("cosmic-files")),
-            None => fl!("cosmic-files"),
+            Some(tab_title) => format!("{tab_title} — {}", fl!("files-rsdev")),
+            None => fl!("files-rsdev"),
         };
         if let Some(window_id) = self.core.main_window_id() {
             self.set_window_title(window_title, window_id)
@@ -2312,7 +2328,7 @@ impl Application for App {
     type Message = Message;
 
     /// The unique application ID to supply to the window manager.
-    const APP_ID: &'static str = "com.system76.CosmicFiles";
+    const APP_ID: &'static str = "com.rsdev.FilesRsdev";
 
     fn core(&self) -> &Core {
         &self.core
@@ -2364,21 +2380,17 @@ impl Application for App {
         });
 
         let about = About::default()
-            .name(fl!("cosmic-files"))
+            .name(fl!("files-rsdev"))
             .icon(icon::from_name(Self::APP_ID))
             .version(env!("CARGO_PKG_VERSION"))
-            .author("System76")
+            .author("Robertosinguri")
             .comments(fl!("comment"))
             .license("GPL-3.0-only")
             .license_url("https://spdx.org/licenses/GPL-3.0-only")
-            .developers([("System76", "info@system76.com")])
-            .links([
-                (fl!("repository"), "https://github.com/pop-os/cosmic-files"),
-                (
-                    fl!("support"),
-                    "https://github.com/pop-os/cosmic-files/issues",
-                ),
-            ]);
+            .links([(
+                fl!("repository"),
+                "https://github.com/Robertosinguri/files-rsdev",
+            )]);
 
         if matches!(flags.mode, Mode::Desktop) {
             core.set_auto_blur(Auto::Window | Auto::Popup);
@@ -3031,7 +3043,7 @@ impl Application for App {
                 {
                     // Use the dialog ID to make it float
                     settings.platform_specific.application_id =
-                        "com.system76.CosmicFilesDialog".to_string();
+                        "com.rsdev.FilesRsdevDialog".to_string();
                 }
 
                 let (id, command) = window::open(settings);
@@ -3059,7 +3071,7 @@ impl Application for App {
                         {
                             // Use the dialog ID to make it float
                             settings.platform_specific.application_id =
-                                "com.system76.CosmicFilesDialog".to_string();
+                                "com.rsdev.FilesRsdevDialog".to_string();
                         }
 
                         let (id, command) = window::open(settings);
@@ -3189,7 +3201,7 @@ impl Application for App {
                                                 let _ = recently_used_xbel::update_recently_used(
                                                     &path,
                                                     Self::APP_ID.to_string(),
-                                                    "cosmic-files".to_string(),
+                                                    "files-rsdev".to_string(),
                                                     None,
                                                 );
                                             }
@@ -3344,24 +3356,10 @@ impl Application for App {
                                 return self.search_set_active(Some(term));
                             }
                             TypeToSearch::EnterPath => {
-                                if let Some(tab) = self.tab_model.data_mut::<Tab>(entity) {
-                                    let location = tab
-                                        .edit_location
-                                        .as_ref()
-                                        .map_or_else(|| &tab.location, |x| &x.location);
-                                    // Try to add text to end of location
-                                    if let Location::Network(uri, ..) = location {
-                                        let mut uri_string = uri.clone();
-                                        uri_string.push_str(&text);
-                                        tab.edit_location =
-                                            Some(location.with_uri(uri_string).into());
-                                    } else if let Some(path) = location.path_opt() {
-                                        let mut path_string = path.to_string_lossy().into_owned();
-                                        path_string.push_str(&text);
-                                        tab.edit_location =
-                                            Some(location.with_path(path_string.into()).into());
-                                    }
-                                }
+                                return self.update(Message::TabMessage(
+                                    Some(entity),
+                                    tab::Message::AddressBarAppend(text.to_string()),
+                                ));
                             }
                             TypeToSearch::SelectByPrefix => {
                                 // Reset buffer if timeout elapsed
@@ -3739,6 +3737,31 @@ impl Application for App {
                             log::warn!("failed to get command for {:?}", terminal.id);
                         }
                     }
+                }
+            }
+            Message::OpenAsAdmin(entity_opt) => {
+                let selected_paths: Box<[_]> = self
+                    .selected_paths(entity_opt)
+                    .filter(|p| p.is_dir())
+                    .collect();
+                let mut failed = false;
+                for path in &selected_paths {
+                    if let Err(err) = crate::elevate::open_as_admin(path) {
+                        log::warn!(
+                            "failed to open {} as administrator: {}",
+                            path.display(),
+                            err
+                        );
+                        failed = true;
+                    }
+                }
+                if failed {
+                    return self
+                        .toasts
+                        .push(widget::toaster::Toast::new(fl!(
+                            "open-as-administrator-failed"
+                        )))
+                        .map(cosmic::Action::App);
                 }
             }
             Message::OpenInNewTab(entity_opt) => {
@@ -4178,7 +4201,7 @@ impl Application for App {
                             {
                                 // Use the dialog ID to make it float
                                 settings.platform_specific.application_id =
-                                    "com.system76.CosmicFilesDialog".to_string();
+                                    "com.rsdev.FilesRsdevDialog".to_string();
                             }
 
                             let (id, command) = window::open(settings);
@@ -4561,12 +4584,12 @@ impl Application for App {
                         },
                         tab::Command::OpenTrash => {
                             //TODO: use handler for x-scheme-handler/trash and open trash:///
-                            let mut command = process::Command::new("cosmic-files");
+                            let mut command = process::Command::new("files-rsdev");
                             command.arg("--trash");
                             match spawn_detached(&mut command) {
                                 Ok(()) => {}
                                 Err(err) => {
-                                    log::warn!("failed to run cosmic-files --trash: {err}");
+                                    log::warn!("failed to run files-rsdev --trash: {err}");
                                 }
                             }
                         }
@@ -4916,7 +4939,7 @@ impl Application for App {
                 }
             }
             Message::DndEnterTab(entity, mimes) => {
-                if mimes.iter().all(|m| m.as_str() != "x-cosmic-files/tab-dnd") {
+                if mimes.iter().all(|m| m.as_str() != "x-files-rsdev/tab-dnd") {
                     self.tab_dnd_hover = Some((entity, Instant::now()));
                     return Task::perform(tokio::time::sleep(HOVER_DURATION), move |()| {
                         cosmic::Action::App(Message::DndHoverTabTimeout(entity))
@@ -5081,7 +5104,7 @@ impl Application for App {
                     return open_task;
                 }
 
-                // Open the selected path in a new cosmic-files window.
+                // Open the selected path in a new files-rsdev window.
                 NavMenuAction::OpenInNewWindow(entity) => 'open_in_new_window: {
                     if let Some(location) = self.nav_model.data::<Location>(entity) {
                         match env::current_exe() {
@@ -5237,7 +5260,7 @@ impl Application for App {
                                             | Anchor::LEFT
                                             | Anchor::RIGHT,
                                         output: IcedOutput::Output(output.clone()),
-                                        namespace: "cosmic-files-applet".into(),
+                                        namespace: "files-rsdev-applet".into(),
                                         size: Some((None, None)),
                                         margin: IcedMargin {
                                             top: 0,
@@ -6429,6 +6452,28 @@ impl Application for App {
             );
         }
 
+        let is_dark = theme::is_dark();
+        let (icon_name, label) = if is_dark {
+            ("weather-clear-night-symbolic", fl!("dark"))
+        } else {
+            ("weather-clear-symbolic", fl!("light"))
+        };
+        let theme_button = widget::button::icon(icon::from_name(icon_name))
+            .class(theme::Button::HeaderBar)
+            .icon_size(16)
+            .padding(8)
+            .on_press(Message::AppTheme(AppTheme::toggle_from_effective_mode(
+                is_dark,
+            )));
+        elements.push(
+            widget::tooltip(
+                theme_button,
+                widget::text::body(label),
+                widget::tooltip::Position::Bottom,
+            )
+            .into(),
+        );
+
         elements
     }
 
@@ -6461,7 +6506,7 @@ impl Application for App {
                     widget::tab_bar::horizontal(&self.tab_model)
                         .button_height(32)
                         .button_spacing(space_xxs)
-                        .enable_tab_drag(String::from("x-cosmic-files/tab-dnd"))
+                        .enable_tab_drag(String::from("x-files-rsdev/tab-dnd"))
                         .on_reorder(Message::ReorderTab)
                         .tab_drag_threshold(25.)
                         .on_activate(Message::TabActivate)

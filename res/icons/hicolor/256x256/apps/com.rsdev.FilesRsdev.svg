@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <defs>
+    <linearGradient id="folder-back" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffd45a"/>
+      <stop offset="1" stop-color="#f2a900"/>
+    </linearGradient>
+    <linearGradient id="folder-front" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffe27a"/>
+      <stop offset="1" stop-color="#f7b500"/>
+    </linearGradient>
+    <linearGradient id="folder-tab" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#3d91e6"/>
+      <stop offset="1" stop-color="#1f63b8"/>
+    </linearGradient>
+  </defs>
+  <path d="M34 74c0-7 5-12 12-12h60l20 20h100c7 0 12 5 12 12v112c0 7-5 12-12 12H46c-7 0-12-5-12-12V74z" fill="#000000" opacity="0.18"/>
+  <path d="M26 68c0-7 5-12 12-12h60l20 20h100c7 0 12 5 12 12v112c0 7-5 12-12 12H38c-7 0-12-5-12-12V68z" fill="url(#folder-back)"/>
+  <path d="M78 55h88c8 0 14 6 14 14v21H78c-8 0-14-6-14-14v-7c0-8 6-14 14-14z" fill="url(#folder-tab)"/>
+  <path d="M20 96c0-7 5-12 12-12h192c7 0 12 5 12 12v104c0 7-5 12-12 12H32c-7 0-12-5-12-12V96z" fill="url(#folder-front)"/>
+  <path d="M20 96c0-7 5-12 12-12h192c7 0 12 5 12 12v8c0-5-5-8-12-8H32c-7 0-12 3-12 8v-8z" fill="#fff2a8" opacity="0.85"/>
+  <path d="M44 114h168c5 0 9 4 9 9v2H35v-2c0-5 4-9 9-9z" fill="#fff8d6" opacity="0.55"/>
+</svg>

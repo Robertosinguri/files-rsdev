@@ -47,6 +47,24 @@ impl MenuAction for TabAction {
     }
 }
 
+fn location_is_local(location: &Location) -> bool {
+    matches!(
+        location,
+        Location::Path(..)
+            | Location::Desktop(..)
+            | Location::Search(SearchLocation::Path(..), ..)
+    )
+}
+
+fn can_open_as_admin(
+    selected: usize,
+    selected_dir: usize,
+    location: &Location,
+    is_root: bool,
+) -> bool {
+    !is_root && selected > 0 && selected == selected_dir && location_is_local(location)
+}
+
 pub fn context_menu(
     tab: &Tab,
     key_binds: &HashMap<KeyBind, Action>,
@@ -54,6 +72,7 @@ pub fn context_menu(
     clipboard_paste_available: bool,
     context_actions: &[ContextActionPreset],
 ) -> Vec<menu::Tree<tab::Message>> {
+    let is_root = crate::elevate::is_root();
     let menu_item =
         |label: String, action: Action| menu::Item::Button(label, None, TabAction(action));
     let menu_item_disabled =
@@ -187,6 +206,12 @@ pub fn context_menu(
                     if selected_dir == 1 {
                         children.push(menu_item(fl!("open-in-terminal"), Action::OpenTerminal));
                     }
+                }
+                if can_open_as_admin(selected, selected_dir, &tab.location, is_root) {
+                    children.push(menu_item(
+                        fl!("open-as-administrator"),
+                        Action::OpenAsAdmin,
+                    ));
                 }
                 if tab.location.is_recents() || matches!(tab.location, Location::Search(..)) {
                     children.push(menu_item(
@@ -778,4 +803,58 @@ pub fn location_context_menu(ancestor_index: usize) -> Vec<menu::Tree<tab::Messa
             ),
         ],
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+    use std::time::Instant;
+
+    use super::*;
+
+    #[test]
+    fn open_as_admin_only_for_selected_local_folders() {
+        let path = Location::Path(PathBuf::from("/etc"));
+
+        assert!(can_open_as_admin(1, 1, &path, false));
+        assert!(can_open_as_admin(2, 2, &path, false));
+        assert!(!can_open_as_admin(0, 0, &path, false));
+        assert!(!can_open_as_admin(1, 0, &path, false));
+        assert!(!can_open_as_admin(2, 1, &path, false));
+        assert!(!can_open_as_admin(1, 1, &path, true));
+        assert!(!can_open_as_admin(1, 1, &Location::Trash, false));
+        assert!(!can_open_as_admin(1, 1, &Location::Recents, false));
+        assert!(!can_open_as_admin(
+            1,
+            1,
+            &Location::Network(
+                "network:///".to_string(),
+                "Network".to_string(),
+                Some(PathBuf::from("/run/user/1000/gvfs/mount")),
+            ),
+            false
+        ));
+        assert!(!can_open_as_admin(
+            1,
+            1,
+            &Location::Search(
+                SearchLocation::Recents,
+                "term".to_string(),
+                false,
+                Instant::now(),
+            ),
+            false
+        ));
+        assert!(can_open_as_admin(
+            1,
+            1,
+            &Location::Search(
+                SearchLocation::Path(PathBuf::from("/etc")),
+                "term".to_string(),
+                false,
+                Instant::now(),
+            ),
+            false
+        ));
+    }
 }

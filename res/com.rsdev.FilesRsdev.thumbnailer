@@ -1,0 +1,4 @@
+[Thumbnailer Entry]
+TryExec=files-rsdev-thumbnailer
+Exec=files-rsdev-thumbnailer %o --size %s %i
+MimeType=application/vnd.microsoft.portable-executable;application/x-msdownload;

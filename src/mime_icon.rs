@@ -7,6 +7,8 @@ use std::fs;
 use std::path::Path;
 use std::sync::{LazyLock, Mutex};
 
+use crate::central_icon;
+
 pub const FALLBACK_MIME_ICON: &str = "text-x-generic";
 
 #[derive(Debug, Eq, Hash, PartialEq)]
@@ -36,6 +38,12 @@ impl MimeIconCache {
                 let mut icon_names = self.shared_mime_info.lookup_icon_names(&key.mime);
                 if icon_names.is_empty() {
                     return None;
+                }
+                if let Some(handle) = icon_names
+                    .iter()
+                    .find_map(|name| central_icon::handle(name, key.size))
+                {
+                    return Some(handle);
                 }
                 let icon_name = icon_names.remove(0);
                 let mut named = icon::from_name(icon_name).prefer_svg(true).size(key.size);
@@ -107,10 +115,12 @@ pub fn mime_icon(mime: Mime, size: u16) -> icon::Handle {
     let mut mime_icon_cache = MIME_ICON_CACHE.lock().unwrap();
     match mime_icon_cache.get(MimeIconKey { mime, size }) {
         Some(handle) => handle,
-        None => icon::from_name(FALLBACK_MIME_ICON)
-            .prefer_svg(true)
-            .size(size)
-            .handle(),
+        None => central_icon::handle(FALLBACK_MIME_ICON, size).unwrap_or_else(|| {
+            icon::from_name(FALLBACK_MIME_ICON)
+                .prefer_svg(true)
+                .size(size)
+                .handle()
+        }),
     }
 }
 

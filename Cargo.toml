@@ -1,5 +1,5 @@
 [package]
-name = "cosmic-files"
+name = "files-rsdev"
 version = "1.12.0"
 authors = ["Jeremy Soller <jeremy@system76.com>"]
 edition = "2024"
@@ -176,7 +176,7 @@ tokio = { version = "1", features = ["rt", "macros"] }
 # smithay-clipboard = { path = "../smithay-clipboard" }
 
 [workspace]
-members = ["cosmic-files-applet", "cosmic-files-thumbnailer"]
+members = ["files-rsdev-applet", "files-rsdev-thumbnailer"]
 
 [workspace.dependencies]
 image = "0.25"

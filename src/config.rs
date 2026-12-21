@@ -55,6 +55,11 @@ impl AppTheme {
             Self::System => theme::system_preference(),
         }
     }
+
+    /// Returns the explicit theme to apply after toggling from the effective mode.
+    pub fn toggle_from_effective_mode(is_dark: bool) -> Self {
+        if is_dark { Self::Light } else { Self::Dark }
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -486,5 +491,11 @@ mod tests {
             .display_name(),
             Some("Custom".to_string())
         );
+    }
+
+    #[test]
+    fn theme_toggle_chooses_opposite_effective_mode() {
+        assert_eq!(AppTheme::toggle_from_effective_mode(false), AppTheme::Dark);
+        assert_eq!(AppTheme::toggle_from_effective_mode(true), AppTheme::Light);
     }
 }
