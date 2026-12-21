@@ -6,7 +6,6 @@
 /flamegraph.svg
 /heaptrack.*
 /perf.*
-/*.deb
 /target/
 /test/
 /vendor.tar
